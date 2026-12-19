@@ -13,6 +13,7 @@ struct DownloadJob: Codable, Identifiable {
     var received: Int64 = 0
     var state: DownloadState = .queued
     var error: String?
+    var transferBaseURL: URL?
     var taskID: Int?
     var historyOwner: String?
     var multipart: Bool?
@@ -33,6 +34,8 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
     }
     var backgroundCompletion: (() -> Void)?
     private var restored = false
+    private var preparing = false
+    private var cachedRoute: (server: ServerSession, url: URL, expires: Date)?
     private var pausing: Set<String> = []
     private var resumeAfterPause: Set<String> = []
     private var forgetResumeIDs: Set<String> = []
@@ -120,26 +123,53 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
         catch { storageError = "Could not save download progress: \(error.localizedDescription)" }
     }
     private func pump() {
-        guard restored else { return }
-        var slots = 2 - jobs.filter { $0.state == .downloading }.count
-        for index in jobs.indices where jobs[index].state == .queued && slots > 0 {
+        guard restored, !preparing, jobs.contains(where: { $0.state == .queued }) else { return }
+        preparing = true
+        Task { @MainActor in await startQueuedTransfers() }
+    }
+    @MainActor private func startQueuedTransfers() async {
+        defer { preparing = false }
+        while jobs.filter({ $0.state == .downloading }).count < 2,
+              let job = jobs.first(where: { $0.state == .queued }) {
+            let key = "server-\(job.serverID)"
             do {
-                guard let data = SecureStore.read("server-\(jobs[index].serverID)") else { throw PlexError.message("Reconnect to this Plex server in Account, then retry.") }
-                let server = try JSONDecoder().decode(ServerSession.self, from: data)
+                guard let data = SecureStore.read(key) else { throw PlexError.message("Reconnect to this Plex server in Account, then retry.") }
+                var server = try JSONDecoder().decode(ServerSession.self, from: data)
+                let originalURL = server.url
+                let route: URL
+                if let cachedRoute, cachedRoute.server == server, cachedRoute.expires > Date() {
+                    route = cachedRoute.url
+                } else {
+                    let account = SecureStore.read("account").flatMap { String(data: $0, encoding: .utf8) }
+                    route = await PlexAPI.downloadRoute(for: server, accountToken: account, authBase: LibraryStore.authBase)
+                    guard SecureStore.read(key) == data else { continue }
+                    cachedRoute = (server, route, Date().addingTimeInterval(60))
+                }
+                // A pause, removal or disconnect can happen during route discovery.
+                guard let index = jobs.firstIndex(where: { $0.id == job.id && $0.state == .queued }) else { continue }
+                server.url = route
                 let url = try PlexAPI.url(jobs[index].partKey, server: server, query: [URLQueryItem(name: "download", value: "1")])
                 var request = PlexAPI.request(url, token: server.token)
                 request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
                 request.allowsCellularAccess = allowCellular
                 let task: URLSessionDownloadTask
-                if let resume = try? Data(contentsOf: resumeFile(jobs[index].id)) {
+                if (job.transferBaseURL ?? originalURL) == route, let resume = try? Data(contentsOf: resumeFile(job.id)) {
                     task = session.downloadTask(withResumeData: resume)
-                } else { task = session.downloadTask(with: request) }
+                } else {
+                    try? fm.removeItem(at: resumeFile(job.id))
+                    jobs[index].received = 0
+                    task = session.downloadTask(with: request)
+                }
+                jobs[index].transferBaseURL = route
                 task.taskDescription = jobs[index].id
                 jobs[index].state = .downloading; jobs[index].error = nil; jobs[index].taskID = task.taskIdentifier
-                slots -= 1
                 save()
                 task.resume()
-            } catch { jobs[index].state = .failed; jobs[index].error = error.localizedDescription }
+            } catch {
+                if let index = jobs.firstIndex(where: { $0.id == job.id && $0.state == .queued }) {
+                    jobs[index].state = .failed; jobs[index].error = error.localizedDescription
+                }
+            }
         }
         save()
     }
@@ -173,6 +203,7 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
     func resume(_ id: String) {
         guard let index = jobs.firstIndex(where: { $0.id == id }), [.paused, .failed].contains(jobs[index].state) else { return }
         if pausing.contains(id) { resumeAfterPause.insert(id); return }
+        cachedRoute = nil
         forgetResumeIDs.remove(id)
         jobs[index].state = .queued; jobs[index].error = nil
         save(); pump()
@@ -187,6 +218,7 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
     }
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
         guard let index = jobs.firstIndex(where: { $0.taskID == downloadTask.taskIdentifier && $0.state == .downloading }) else { return }
+        guard let http = downloadTask.response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return }
         jobs[index].received = totalBytesWritten
         if totalBytesExpectedToWrite > 0 { jobs[index].expected = totalBytesExpectedToWrite }
     }
@@ -194,6 +226,14 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
         guard let index = jobs.firstIndex(where: { $0.taskID == downloadTask.taskIdentifier && $0.state == .downloading }) else { return }
         do {
             guard let response = downloadTask.response as? HTTPURLResponse else { throw PlexError.message("Invalid download response.") }
+            if response.statusCode == 403 {
+                let handle = try? FileHandle(forReadingFrom: location)
+                defer { try? handle?.close() }
+                let body = (try? handle?.read(upToCount: 4096)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                if body.localizedCaseInsensitiveContains("remote watch pass") {
+                    throw PlexError.message("Plex treats this connection as remote and requires a Remote Watch Pass or Plex Pass. To download locally, join the server’s home Wi-Fi, turn off any VPN routing Plex traffic, and tap Retry.")
+                }
+            }
             guard (200..<300).contains(response.statusCode) else { throw PlexError.status(response.statusCode) }
             let contentType = response.mimeType ?? ""
             guard !["text/html", "application/json", "application/xml", "text/xml"].contains(contentType) else { throw PlexError.message("The server returned an error page instead of a media file.") }

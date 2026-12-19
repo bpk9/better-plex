@@ -18,3 +18,5 @@ xcuserdata/
 *.xcarchive/
 *.ipa
 *.log
+
+ios/Vendor/

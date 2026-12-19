@@ -439,19 +439,22 @@ struct AccountView: View {
             }
             Section {
                 if library.signingIn {
-                    ProgressView("Waiting for browser sign-in…")
-                    Text("Finish signing in with Google or Plex in your browser, then return to better-plex.").font(.subheadline).foregroundStyle(.secondary)
+                    ProgressView("Waiting for Plex sign-in…")
+                    Text(library.usesSignInSheet ? "Finish signing in to Plex in the sign-in window." : "Finish signing in with Google or Plex in your browser, then return to better-plex.").font(.subheadline).foregroundStyle(.secondary)
                     if library.authURL != nil {
-                        Button("Open sign-in browser") { Task { await library.openSignInBrowser() } }.accessibilityIdentifier("reopen-sign-in")
+                        Button(library.usesSignInSheet ? "Continue sign-in" : "Open sign-in browser") { Task { library.resumeSignIn(); await library.openSignInBrowser() } }.accessibilityIdentifier("reopen-sign-in")
                         Button("Check sign-in") { library.resumeSignIn() }.accessibilityIdentifier("check-sign-in")
                     }
                     Button("Cancel sign-in") { library.cancelSignIn() }
                 } else {
-                    Button { library.startSignIn() } label: { Label("Sign in with Plex", systemImage: "person.crop.circle.badge.checkmark") }
+                    if library.accountToken != nil {
+                        Label("Signed in to Plex", systemImage: "checkmark.circle")
+                    }
+                    Button { library.startSignIn() } label: { Label(library.accountToken == nil ? "Sign in with Plex" : "Sign in again", systemImage: "person.crop.circle.badge.checkmark") }
                         .accessibilityIdentifier("plex-sign-in")
                 }
                 if library.accountToken != nil { Button("Refresh servers") { Task { await library.discover() } }.disabled(library.busy) }
-            } footer: { Text("Sign-in opens in your default browser. When finished, return here to choose your server. Your password is never stored in better-plex.") }
+            } footer: { Text(library.usesSignInSheet ? "The sign-in window closes automatically when Plex approves your account." : "Sign-in opens in your default browser. When finished, return here to choose your server. Your password is never stored in better-plex.") }
             if !library.resources.isEmpty {
                 Section("Your servers") {
                     ForEach(library.resources) { resource in
@@ -467,7 +470,11 @@ struct AccountView: View {
                 DisclosureGroup("Connect manually") {
                     TextField("Server URL, including port", text: $address).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("server-url")
                     SecureField("X-Plex-Token", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("server-token")
-                    Button("Connect") { Task { await library.connectManually(address: address, token: token); if library.connected { token = "" } } }.disabled(library.busy || address.isEmpty || token.isEmpty)
+                    Button("Connect") {
+                        Task {
+                            if await library.connectManually(address: address, token: token) { token = "" }
+                        }
+                    }.disabled(library.busy || address.isEmpty || token.isEmpty)
                     Text("Example: http://192.168.1.10:32400. Use HTTPS when available. Credentials are stored in this device’s Keychain.").font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -484,8 +491,8 @@ struct AccountView: View {
             Section("Simple by design") {
                 Label("Direct from your Plex server", systemImage: "point.3.connected.trianglepath.dotted")
                 Label("Only the downloads you choose", systemImage: "hand.tap")
-                Text("Original files, with no conversion. Some formats, including MKV, need another player. Use Save / Open in Downloads to export a file. Server download permissions still apply.").font(.caption).foregroundStyle(.secondary)
-                Text("better-plex · 1.1\nIndependent app. Not affiliated with Plex.").font(.caption2).foregroundStyle(.tertiary)
+                Text("Original files, with no conversion. Play downloads, including MKV, offline in Better Plex. Use Save / Open to export an original. Server download permissions still apply.").font(.caption).foregroundStyle(.secondary)
+                Text("better-plex · \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))\nIndependent app. Not affiliated with Plex.").font(.caption2).foregroundStyle(.tertiary)
             }
         }.navigationTitle("Account").scrollContentBackground(.hidden).background(canvas)
             .task { if library.resources.isEmpty { await library.discover() } }
@@ -525,6 +532,8 @@ struct OfflinePlayer: View {
                     ContentUnavailableView {
                         Label("Open in another player", systemImage: "play.slash")
                     } description: { Text(error) } actions: { Button("Save / Open") { share = true } }
+                } else if let compatibility = playback.compatibility {
+                    CompatibilityVideoView(player: compatibility)
                 } else if let player = playback.player {
                     VideoPlayer(player: player).accessibilityIdentifier("offline-player")
                 } else { ProgressView("Opening…") }
@@ -539,7 +548,7 @@ struct OfflinePlayer: View {
                     if let item = notification.object as? AVPlayerItem, item === playback.player?.currentItem { playback.ended() }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime)) { notification in
-                    if let item = notification.object as? AVPlayerItem, item === playback.player?.currentItem { playback.error = "This file could not be played. Try opening it in another player."; playback.stop() }
+                    if let item = notification.object as? AVPlayerItem, item === playback.player?.currentItem { playback.useCompatibilityPlayer() }
                 }
                 .onChange(of: scenePhase) { _, phase in if phase != .active { playback.checkpoint() } }
                 .onDisappear { playback.stop() }

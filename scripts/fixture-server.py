@@ -69,12 +69,16 @@ class Handler(BaseHTTPRequestHandler):
         return self.json({'MediaContainer':{'size':0}})
     def do_GET(self):
         parsed = urlsplit(self.path); path = parsed.path
+        if path == '/identity':
+            return self.json({'MediaContainer': {'machineIdentifier': 'test-server'}})
         if path == '/test/requests': return self.json(requests)
         if path == '/test/history': return self.json(history_updates)
         if offline: return self.json({},503)
         if self.headers.get('X-Plex-Token') != 'fixture-token': return self.json({'error':'unauthorized'},401)
         with lock: requests.append(path)
-        if path == '/': return self.json({'MediaContainer':dict(machineIdentifier='test-server', friendlyName='Screening Room')})
+        if path == '/':
+            return self.json({'MediaContainer': dict(machineIdentifier='test-server', friendlyName='Screening Room',
+                                                     Directory=[dict(key='library', title='Library')])})
         if path == '/library/sections':
             return self.json({'MediaContainer': {'Directory':[dict(key='1', title='Movies', type='movie'),dict(key='2',title='TV Shows',type='show')]}})
         ids = None
@@ -90,6 +94,8 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith('/library/parts/'):
             if parse_qs(parsed.query).get('download') != ['1']: return self.json({'error':'download parameter required'},400)
             part = path.split('/')[3]
+            if part == 'route-test' and self.headers.get('Host', '').startswith('localhost:'):
+                return self.json({'error': 'Downloading requires a Remote Watch Pass or Plex Pass.'}, 403)
             if part == '102': return self.json({'error':'download forbidden'},403)
             start = 0
             if self.headers.get('Range'): start = int(self.headers['Range'].split('=')[1].split('-')[0])

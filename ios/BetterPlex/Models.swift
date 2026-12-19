@@ -8,6 +8,11 @@ struct PlexContainer: Decodable {
     var Directory: [LibrarySection]?
     var totalSize: Int?
     var offset: Int?
+}
+struct PlexServerInfoResponse: Decodable {
+    let MediaContainer: PlexServerInfo
+}
+struct PlexServerInfo: Decodable {
     var machineIdentifier: String?
     var friendlyName: String?
 }
@@ -68,15 +73,35 @@ struct MediaPart: Codable, Hashable {
 }
 struct PendingSignIn: Codable { let id: Int; let code: String; let expiresAt: Date }
 struct PlexPin: Decodable { let id: Int; let code: String; var authToken: String?; var expiresIn: Int? }
+// plex.tv returns players and controllers alongside servers. Only servers need connection details.
+struct PlexDeviceResource: Decodable {
+    private enum CodingKeys: String, CodingKey { case provides }
+    let server: PlexResource?
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        let provides = try fields.decodeIfPresent(String.self, forKey: .provides) ?? ""
+        server = provides.split(separator: ",").contains("server") ? try PlexResource(from: decoder) : nil
+    }
+}
 struct PlexResource: Decodable, Identifiable {
     var name: String
     var clientIdentifier: String
-    var provides: String
     var accessToken: String?
     var connections: [PlexConnection]
     var id: String { clientIdentifier }
 }
-struct PlexConnection: Decodable { var uri: String; var local: Bool?; var relay: Bool? }
+struct PlexConnection: Decodable {
+    var uri: String
+    var local: Bool?
+    var relay: Bool?
+
+    var privateDownloadURL: URL? {
+        guard local == true, relay != true, let url = URL(string: uri), url.scheme == "https",
+              url.host != nil, url.user == nil, url.password == nil, url.query == nil,
+              url.fragment == nil, url.path.isEmpty || url.path == "/" else { return nil }
+        return url
+    }
+}
 struct PlexUser: Decodable { let id: Int }
 struct ServerSession: Codable, Equatable {
     var id: String
@@ -84,6 +109,7 @@ struct ServerSession: Codable, Equatable {
     var url: URL
     var token: String
     var userID: String?
+    var privateDownloadURLs: [URL]?
     var historyOwner: String {
         userID.map { "plex-user-" + $0 } ?? "connection-" + SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined()
     }
@@ -91,13 +117,14 @@ struct ServerSession: Codable, Equatable {
 
 enum PlexError: LocalizedError {
     case message(String)
-    var errorDescription: String? { if case .message(let text) = self { return text }; return nil }
-    static func status(_ code: Int) -> PlexError {
-        switch code {
-        case 401: return .message("Your Plex session expired. Reconnect in Account.")
-        case 403: return .message("This Plex server does not allow this download. Ask its owner to enable downloads for your account.")
-        case 404: return .message("This item is no longer available on the server.")
-        default: return .message("Plex returned an error (\(code)). Try again when the server is available.")
+    case status(Int)
+    var errorDescription: String? {
+        switch self {
+        case .message(let text): return text
+        case .status(401): return "Your Plex session expired. Reconnect in Account."
+        case .status(403): return "This Plex server does not allow this download. Ask its owner to enable downloads for your account."
+        case .status(404): return "This item is no longer available on the server."
+        case .status(let code): return "Plex returned an error (\(code)). Try again when the server is available."
         }
     }
 }
