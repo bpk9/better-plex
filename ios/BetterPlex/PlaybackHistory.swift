@@ -210,6 +210,9 @@ struct HistoryTransport {
 
 @MainActor final class OfflinePlayback: ObservableObject {
     @Published var player: AVPlayer?
+    @Published private(set) var compatibility: CompatibilityPlayer?
+    private var source: URL?
+    private var itemObserver: NSKeyValueObservation?
     @Published var error: String?
     @Published var resumeLabel: String?
     private let history: PlaybackHistory
@@ -225,26 +228,38 @@ struct HistoryTransport {
     func open(job: DownloadJob, url: URL) async {
         guard self.job == nil else { return }
         self.job = job
+        source = url
+        let checkpoint = await history.prepare(job)
+        guard !Task.isCancelled, !stopped else { return }
+        lastOffset = checkpoint?.offset ?? 0
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {
+            self.error = error.localizedDescription
+            return
+        }
+        history.beginSession(session)
         do {
             let asset = AVURLAsset(url: url)
-            guard try await asset.load(.isPlayable) else { throw PlexError.message("This original file needs another player. Use Save / Open. Playback in other apps cannot sync automatically.") }
+            guard try await asset.load(.isPlayable) else { useCompatibilityPlayer(); return }
             let seconds = try await asset.load(.duration).seconds
-            guard seconds.isFinite, seconds > 0 else { throw PlexError.message("This file has no playable duration.") }
+            guard seconds.isFinite, seconds > 0 else { useCompatibilityPlayer(); return }
+            guard !stopped, !Task.isCancelled else { return }
             duration = Int(seconds * 1000)
-            let checkpoint = await history.prepare(job)
-            try Task.checkCancellation()
-            guard !stopped else { return }
             let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
             self.player = player
+            itemObserver = player.currentItem?.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+                if item.status == .failed {
+                    Task { @MainActor in self?.useCompatibilityPlayer() }
+                }
+            }
             if let offset = checkpoint?.offset, offset > 0, offset < duration - 1000 {
                 await player.seek(to: CMTime(value: Int64(offset), timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
                 lastOffset = offset; resumeLabel = "Resumed at \(playbackTime(offset))"
             }
             try Task.checkCancellation()
-            guard !stopped else { return }
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-            try AVAudioSession.sharedInstance().setActive(true)
-            history.beginSession(session)
+            guard !stopped, self.player === player else { return }
             timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 10, preferredTimescale: 1000), queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.checkpoint() }
             }
@@ -253,9 +268,41 @@ struct HistoryTransport {
             }
             player.play()
         } catch is CancellationError { }
-        catch { self.error = error.localizedDescription }
+        catch { useCompatibilityPlayer() }
     }
+
+    func useCompatibilityPlayer() {
+        guard !stopped, compatibility == nil, let source, let job else { return }
+        if let seconds = player?.currentTime().seconds, seconds.isFinite, seconds > 0 {
+            lastOffset = Int(seconds * 1000)
+        }
+        releaseNativePlayer()
+        let fallback = CompatibilityPlayer(url: source, offset: lastOffset)
+        fallback.onCheckpoint = { [weak self] offset, length, state in
+            guard let self, !stopped else { return }
+            if finished { finished = false; session = UUID().uuidString; history.beginSession(session) }
+            history.recordPlayback(job: job, session: session, offset: offset, duration: length, state: state)
+        }
+        fallback.onResume = { [weak self] in self?.resumeLabel = "Resumed at \(playbackTime($0))" }
+        fallback.onEnd = { [weak self] length in self?.duration = length; self?.ended() }
+        fallback.onFailure = { [weak self] in
+            self?.error = "Better Plex couldn’t play this download. You can export the original file with Save / Open."
+            self?.stop()
+        }
+        compatibility = fallback
+        fallback.play()
+    }
+
+    private func releaseNativePlayer() {
+        itemObserver?.invalidate(); itemObserver = nil
+        rateObserver?.invalidate(); rateObserver = nil
+        if let timeObserver { player?.removeTimeObserver(timeObserver); self.timeObserver = nil }
+        player?.pause()
+        player = nil
+    }
+
     func checkpoint(state: String? = nil) {
+        if let compatibility { compatibility.checkpoint(state); return }
         guard !stopped, let player, let job, player.currentItem?.status == .readyToPlay else { return }
         let seconds = player.currentTime().seconds
         guard seconds.isFinite, seconds >= 0 else { return }
@@ -275,9 +322,10 @@ struct HistoryTransport {
     func stop() {
         guard !stopped else { return }
         checkpoint(state: "stopped")
-        stopped = true; player?.pause()
-        if let timeObserver { player?.removeTimeObserver(timeObserver); self.timeObserver = nil }
-        rateObserver?.invalidate(); rateObserver = nil
+        stopped = true
+        releaseNativePlayer()
+        compatibility?.close()
+        compatibility = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }

@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+bash "$(dirname "$0")/prepare-player.sh"
 cd "$(dirname "$0")/.."
 device_id="${1:-${IPHONE_ID:-}}"
 if [[ -z "$device_id" ]]; then

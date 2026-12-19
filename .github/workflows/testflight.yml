@@ -1,0 +1,114 @@
+name: Internal TestFlight
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: "Optional open PR number for an internal alpha against this branch"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+env:
+  SCHEME: BetterPlex
+  BUNDLE_ID: com.briankasper.betterplex
+  APP_ID: '6849599918'
+  GROUP_ID: 665b5e07-7a37-41ab-8aca-109be204d789
+  TEAM_ID: J7QWTMLU2E
+
+jobs:
+  archive:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+    runs-on: macos-26
+    timeout-minutes: 45
+    outputs:
+      attempt: ${{ steps.package.outputs.attempt }}
+    steps:
+      - name: Resolve an open pull request from this repository
+        if: inputs.pull_request != ''
+        env:
+          PR: ${{ inputs.pull_request }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$PR" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" > "$RUNNER_TEMP/pr.json"
+          jq -e '.state == "open" and .head.repo.full_name == env.GITHUB_REPOSITORY and
+            .base.ref == env.GITHUB_REF_NAME and .mergeable == true' "$RUNNER_TEMP/pr.json"
+          sha=$(jq -er '.merge_commit_sha' "$RUNNER_TEMP/pr.json")
+          echo "SOURCE_SHA=$sha" >> "$GITHUB_ENV"
+          echo "Alpha for PR #$PR at $sha" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ env.SOURCE_SHA || github.sha }}
+          persist-credentials: false
+      - name: Fetch and verify MobileVLCKit
+        run: bash scripts/prepare-player.sh
+      - name: Archive without personal configuration
+        id: package
+        run: |
+          set -euo pipefail
+          test ! -e ios/BetterPlex/Connection.plist
+          test ! -e ios/Config/Local.xcconfig
+          build="$((GITHUB_RUN_NUMBER + 9)).$GITHUB_RUN_ATTEMPT"
+          xcodebuild -quiet -project "ios/$SCHEME.xcodeproj" -scheme "$SCHEME" \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" DEVELOPMENT_TEAM="$TEAM_ID" \
+            BETTER_BUNDLE_ID="$BUNDLE_ID" CURRENT_PROJECT_VERSION="$build" \
+            EXCLUDED_SOURCE_FILE_NAMES=Connection.plist CODE_SIGNING_ALLOWED=NO archive
+          app="$RUNNER_TEMP/App.xcarchive/Products/Applications/$SCHEME.app"
+          test ! -e "$app/Connection.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = "$BUNDLE_ID"
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$build"
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          ditto -c -k --keepParent "$RUNNER_TEMP/App.xcarchive" "$RUNNER_TEMP/archive.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/archive.zip
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    needs: archive
+    runs-on: macos-26
+    timeout-minutes: 45
+    environment: testflight
+    steps:
+      # Keep signing on a fresh machine. Only run scripts from the dispatch branch.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-${{ needs.archive.outputs.attempt }}
+          path: ${{ runner.temp }}
+      - name: Check the unsigned archive
+        env:
+          ARCHIVE_ATTEMPT: ${{ needs.archive.outputs.attempt }}
+        run: |
+          set -euo pipefail
+          ditto -x -k "$RUNNER_TEMP/archive.zip" "$RUNNER_TEMP"
+          app="$RUNNER_TEMP/App.xcarchive/Products/Applications/$SCHEME.app"
+          test ! -e "$app/Connection.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = "$BUNDLE_ID"
+          build="$((GITHUB_RUN_NUMBER + 9)).$ARCHIVE_ATTEMPT"
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$build"
+          echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"
+      - name: Sign, upload and verify internal distribution
+        env:
+          SIGNING_P12: ${{ secrets.SIGNING_P12 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          SIGNING_PROFILE: ${{ secrets.SIGNING_PROFILE }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: bash scripts/testflight.sh

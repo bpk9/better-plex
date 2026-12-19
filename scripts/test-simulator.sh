@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+bash "$(dirname "$0")/prepare-player.sh"
 cd "$(dirname "$0")/.."
 if [[ $# -ne 2 ]]; then
   echo 'Usage: scripts/test-simulator.sh SIMULATOR_ID PATH_TO_TEST_MP4' >&2

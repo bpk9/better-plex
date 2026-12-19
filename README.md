@@ -14,14 +14,14 @@ Connects directly to your **existing Plex Media Server**. There is no companion 
 
 ## Use
 
-1. Open **Account → Sign in with Plex**. Complete Google or Plex sign-in in your default browser, then return to better-plex and select a server. Alternatively enter a server URL and token under **Connect manually**.
+1. Open **Account → Sign in with Plex**. On iPad, complete sign-in in the system sign-in sheet. It closes automatically and reconnects your selected server or connects the only available server. If several are available with none selected, choose one. On iPhone, complete sign-in in your default browser, then return to Better Plex and select a server. Alternatively enter a server URL and token under **Connect manually**.
 2. Choose a movie library or TV library. Search filters the selected library. Open a show to see its seasons and episodes.
 3. Tap **Download movie**, **Download episode**, or **Download season**. Review the size and selected titles, then confirm. When multiple versions exist, individual titles let you choose a version; season downloads use the first version of each episode.
 4. Use **Downloads** to pause, resume, retry, play, export to Files/another player, or remove local files. Completed files remain available without a server connection or Plex sign-in.
 
 Two files transfer at a time. Downloads are Wi-Fi only by default; Account can enable cellular for new transfers. Transfers, metadata, and completed files persist across launches. iOS controls background execution; force-quitting interrupts transfers. Reopen and tap Resume when needed. Resumed requests retain their original network setting.
 
-The app saves originals, without transcoding. AVKit plays supported local formats; MKV and unsupported codecs can be exported to a compatible player using **Save / Open**. There is no online streaming in this version. Plex's server access and download permissions apply. A forbidden download produces an error and does not try another endpoint to bypass it.
+The app saves originals, without transcoding. AVKit plays supported local formats. Starting with version 1.2, Better Plex automatically tries its bundled VLC player when AVKit cannot open or play an original, including MKV downloads saved by older versions. Both players support offline playback and playback history. **Save / Open** also lets you export the original. There is no online streaming in this version. Plex's server access and download permissions apply. A forbidden download produces an error and does not try another endpoint to bypass it.
 
 Multi-part movies save each part separately. Existing parts are skipped; failed or paused entries can be retried from Downloads. Files are also visible under **Files → On My iPhone → better-plex → Downloads**. Removing a local download never deletes media on Plex.
 
@@ -37,9 +37,9 @@ Library cards, episode rows, details, and Downloads show watched/resume state. O
 
 ## Build
 
-Version 1.0.1 opens sign-in in the full default browser instead of an embedded browser sheet, avoiding the embedded Google sign-in keyboard/autofill interaction. The pending Plex PIN is kept in Keychain until completion, cancellation, or expiry. Returning to the app checks sign-in immediately, even after the app has restarted. **Open sign-in browser** reopens the same attempt; **Check sign-in** retries a temporary connection failure. Cancelling prevents a later browser completion from signing the app in.
+iPad uses a system web authentication session and polls Plex for approval while the sheet is open. iPhone uses the default browser for Google sign-in and autofill. The pending Plex PIN is kept in Keychain until completion, cancellation, or expiry. Returning to the app checks sign-in immediately, even after the app has restarted. **Continue sign-in** on iPad or **Open sign-in browser** on iPhone reopens the same attempt. **Check sign-in** retries a temporary connection failure. On iPad you can close the sheet as soon as Plex confirms approval. Better Plex continues checking and shows **Signed in to Plex** once it receives the account token. To abandon the attempt, tap **Cancel sign-in** in Better Plex.
 
-Open `ios/BetterPlex.xcodeproj`, select **BetterPlex**, and choose an iPhone simulator. No third-party dependencies.
+Run `bash scripts/prepare-player.sh` once before opening `ios/BetterPlex.xcodeproj` in Xcode. It downloads VideoLAN’s MobileVLCKit 3.7.5 and verifies the checksum from its podspec. The simulator, device, and TestFlight scripts run this step automatically. Select **BetterPlex** and choose an iPhone simulator. The app includes the library’s LGPL 2.1 license. [MobileVLCKit source](https://code.videolan.org/videolan/VLCKit)
 
 For your phone, sign into your Apple developer account in **Xcode → Settings → Accounts**. Set your signing team in the ignored `ios/Config/Local.xcconfig` (see `Local.example.xcconfig`). Then:
 
@@ -47,7 +47,11 @@ For your phone, sign into your Apple developer account in **Xcode → Settings �
 bash scripts/install-iphone.sh YOUR_DEVICE_ID
 ```
 
-Find paired devices with `xcrun devicectl list devices`. Keep the bundle ID and signing team stable when updating an installed copy. This is a development app, not an App Store/TestFlight release; development profiles expire and require reinstallation.
+Find paired devices with `xcrun devicectl list devices`. Keep the bundle ID and signing team stable when updating an installed copy. Direct device installs use development profiles that expire and require reinstallation.
+
+## Internal TestFlight
+
+Pushes to `main` or `master` build and distribute the app to the Better Plex Internal group. For a one-off alpha, open **Actions → Internal TestFlight → Run workflow**, select the base branch, and enter an open pull request number from this repository. The workflow builds the proposed merge with that branch. The signing job uses the protected `testflight` environment on a fresh Mac.
 
 ## Verification
 

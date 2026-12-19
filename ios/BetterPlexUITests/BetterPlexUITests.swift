@@ -58,7 +58,59 @@ final class BetterPlexUITests: XCTestCase {
         if let failure { throw failure }
         return try JSONSerialization.jsonObject(with: XCTUnwrap(output))
     }
-    func testBrowserSignInSurvivesRelaunch() {
+    private func startPadSignIn() throws -> XCUIApplication {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad uses the sign-in sheet.")
+        let app = XCUIApplication()
+        app.launchArguments = ["--signed-out"]
+        app.launchEnvironment["PLEX_AUTH_TEST_URL"] = "http://127.0.0.1:18766"
+        app.launch()
+        app.buttons["Account"].firstMatch.tap()
+        if app.buttons["Cancel sign-in"].exists { app.buttons["Cancel sign-in"].tap() }
+        app.buttons["plex-sign-in"].tap()
+        acceptSignInPrompt()
+        return app
+    }
+    private func acceptSignInPrompt() {
+        let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Continue"]
+        if prompt.waitForExistence(timeout: 3) { prompt.tap() }
+    }
+    func testPadSignInReturnsAndConnects() throws {
+        let app = try startPadSignIn()
+        let authorize = app.buttons["Authorize test account"]
+        XCTAssertTrue(authorize.waitForExistence(timeout: 12))
+        app.textFields["Test email"].tap()
+        app.textFields["Test email"].typeText("test@example.com")
+        authorize.tap()
+        XCTAssertTrue(app.buttons["Disconnect"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Browser Test Server"].exists)
+        XCTAssertFalse(authorize.exists)
+    }
+    func testPadCompletesApprovalAfterSheetIsClosed() throws {
+        let app = try startPadSignIn()
+        let approve = app.buttons["Approve with delay"]
+        XCTAssertTrue(approve.waitForExistence(timeout: 10))
+        approve.tap()
+        XCTAssertTrue(app.staticTexts["Test sign-in complete"].waitForExistence(timeout: 5))
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Disconnect"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Browser Test Server"].exists)
+    }
+    func testPadSignInCanResumeAndCancel() throws {
+        let app = try startPadSignIn()
+        XCTAssertTrue(app.buttons["Authorize test account"].waitForExistence(timeout: 12))
+        app.terminate()
+        app.launch()
+        app.buttons["Account"].firstMatch.tap()
+        app.buttons["reopen-sign-in"].tap()
+        acceptSignInPrompt()
+        XCTAssertTrue(app.buttons["Authorize test account"].waitForExistence(timeout: 12))
+        app.buttons["Cancel"].firstMatch.tap()
+        app.buttons["Cancel sign-in"].tap()
+        XCTAssertTrue(app.buttons["plex-sign-in"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Refresh servers"].exists)
+    }
+    func testBrowserSignInSurvivesRelaunch() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "iPhone uses the external browser.")
         let app = XCUIApplication()
         app.launchArguments = ["--signed-out"]
         app.launchEnvironment["PLEX_AUTH_TEST_URL"] = "http://127.0.0.1:18766"
@@ -89,7 +141,8 @@ final class BetterPlexUITests: XCTestCase {
         XCTAssertFalse(app.buttons["reopen-sign-in"].exists)
         XCTAssertTrue(app.buttons["Refresh servers"].exists)
     }
-    func testCancelledBrowserSignInStaysCancelled() {
+    func testCancelledBrowserSignInStaysCancelled() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "iPhone uses the external browser.")
         let app = XCUIApplication()
         app.launchArguments = ["--signed-out"]
         app.launchEnvironment["PLEX_AUTH_TEST_URL"] = "http://127.0.0.1:18766"
@@ -110,6 +163,36 @@ final class BetterPlexUITests: XCTestCase {
         app.terminate(); app.launch()
         app.tabBars.buttons["Account"].tap()
         XCTAssertFalse(app.buttons["reopen-sign-in"].exists)
+    }
+    func testManualReconnectAfterRejectedToken() {
+        let app = XCUIApplication()
+        let address = "http://127.0.0.1:18765"
+        app.launchEnvironment["PLEX_TEST_URL"] = address
+        app.launch()
+        app.tabBars.buttons["Account"].tap()
+        app.buttons["Connect manually"].tap()
+        let url = app.textFields["server-url"]
+        url.tap()
+        url.typeText(address + "\n")
+        let token = app.secureTextFields["server-token"]
+        token.tap()
+        token.typeText("bad\n")
+        let connect = app.buttons["Connect"]
+        connect.tap()
+        let rejected = app.staticTexts["Your Plex session expired. Reconnect in Account."]
+        XCTAssertTrue(rejected.waitForExistence(timeout: 10))
+        XCTAssertTrue(connect.isEnabled)
+        token.tap()
+        token.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
+        token.typeText("fixture-token\n")
+        connect.tap()
+        XCTAssertTrue(connect.wait(for: \.isEnabled, toEqual: false, timeout: 5))
+        let cleared = NSPredicate(format: "value == %@", "X-Plex-Token")
+        let emptyToken = XCTNSPredicateExpectation(predicate: cleared, object: token)
+        XCTAssertEqual(XCTWaiter.wait(for: [emptyToken], timeout: 10), .completed)
+        XCTAssertFalse(rejected.exists)
+        app.tabBars.buttons["Library"].tap()
+        XCTAssertTrue(app.buttons["media-101"].waitForExistence(timeout: 10))
     }
     func testSignedOutAndOfflineTabs() {
         let app = XCUIApplication()

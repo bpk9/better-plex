@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+        AB000000000000000000000A = {isa = PBXBuildFile; fileRef = AB000000000000000000000B; };
+        AB0000000000000000000001 = {isa = PBXBuildFile; fileRef = AB0000000000000000000002; };
+        AB0000000000000000000003 = {isa = PBXBuildFile; fileRef = AB0000000000000000000002; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy,); }; };
+        AB0000000000000000000004 = {isa = PBXBuildFile; fileRef = AB0000000000000000000005; };
+        AB0000000000000000000006 = {isa = PBXBuildFile; fileRef = AB0000000000000000000007; };
+
 F00000000000000000000001 = {isa = PBXBuildFile; fileRef = F00000000000000000000002; };
 E00000000000000000000001 = {isa = PBXBuildFile; fileRef = E00000000000000000000002; };
 		A00000000000000000000015 /* BetterPlex/BetterPlexApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000011 /* BetterPlex/BetterPlexApp.swift */; };
@@ -28,7 +34,14 @@ C0000000000000000000001F = {isa = PBXBuildFile; fileRef = C000000000000000000000
 		};
 /* End PBXContainerItemProxy section */
 
+        AB0000000000000000000008 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (AB0000000000000000000001,); runOnlyForDeploymentPostprocessing = 0; };
+        AB0000000000000000000009 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 10; files = (AB0000000000000000000003,); name = "Embed Frameworks"; runOnlyForDeploymentPostprocessing = 0; };
+        AB000000000000000000000C = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (AB000000000000000000000A,); runOnlyForDeploymentPostprocessing = 0; };
 /* Begin PBXFileReference section */
+        AB000000000000000000000B = {isa = PBXFileReference; lastKnownFileType = file; path = "BetterPlexTests/offline-sample.mkv"; sourceTree = "<group>"; };
+        AB0000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = Vendor/3.7.5/MobileVLCKit.xcframework; sourceTree = "<group>"; };
+        AB0000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = text; path = Vendor/3.7.5/COPYING.txt; sourceTree = "<group>"; };
+        AB0000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BetterPlex/CompatibilityPlayer.swift; sourceTree = "<group>"; };
 F00000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BetterPlexTests/PlaybackHistoryTests.swift; sourceTree = "<group>"; };
 F00000000000000000000003 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BetterPlexTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 E00000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BetterPlex/PlaybackHistory.swift; sourceTree = "<group>"; };
@@ -49,6 +62,7 @@ C0000000000000000000001E = {isa = PBXFileReference; lastKnownFileType = sourceco
 			isa = PBXGroup;
 			children = (
 				A00000000000000000000011 /* BetterPlex/BetterPlexApp.swift */,
+AB000000000000000000000B, AB0000000000000000000002, AB0000000000000000000005, AB0000000000000000000007,
 F00000000000000000000002, E00000000000000000000002, B00000000000000000000002,  B00000000000000000000007,  C0000000000000000000001E, C00000000000000000000014, C0000000000000000000000A,
 				A00000000000000000000021 /* BetterPlexUITests/BetterPlexUITests.swift */,
 				A00000000000000000000004 /* Products */,
@@ -69,13 +83,13 @@ F00000000000000000000003,
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-F00000000000000000000004 = {isa = PBXNativeTarget; buildConfigurationList = F00000000000000000000005; buildPhases = (F00000000000000000000006,); buildRules = (); dependencies = (A00000000000000000000028,); name = BetterPlexTests; productName = BetterPlexTests; productReference = F00000000000000000000003; productType = "com.apple.product-type.bundle.unit-test"; };
+F00000000000000000000004 = {isa = PBXNativeTarget; buildConfigurationList = F00000000000000000000005; buildPhases = (F00000000000000000000006, AB000000000000000000000C,); buildRules = (); dependencies = (A00000000000000000000028,); name = BetterPlexTests; productName = BetterPlexTests; productReference = F00000000000000000000003; productType = "com.apple.product-type.bundle.unit-test"; };
 		A00000000000000000000010 /* BetterPlex */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = A00000000000000000000013 /* Build configuration list for PBXNativeTarget "BetterPlex" */;
 			buildPhases = (
 				A00000000000000000000014 /* Sources */,
-B00000000000000000000005,
+AB0000000000000000000008, B00000000000000000000005, AB0000000000000000000009,
 			);
 			buildRules = (
 			);
@@ -147,7 +161,7 @@ F00000000000000000000006 = {isa = PBXSourcesBuildPhase; buildActionMask = 214748
 			buildActionMask = 2147483647;
 			files = (
 				A00000000000000000000015 /* BetterPlex/BetterPlexApp.swift in Sources */,
-E00000000000000000000001, B00000000000000000000001, C0000000000000000000001F, C00000000000000000000015, C0000000000000000000000B,
+AB0000000000000000000006, E00000000000000000000001, B00000000000000000000001, C0000000000000000000001F, C00000000000000000000015, C0000000000000000000000B,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -161,7 +175,7 @@ E00000000000000000000001, B00000000000000000000001, C0000000000000000000001F, C0
 		};
 /* End PBXSourcesBuildPhase section */
 
-B00000000000000000000005 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (  B00000000000000000000006,); runOnlyForDeploymentPostprocessing = 0; };
+B00000000000000000000005 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (AB0000000000000000000004, B00000000000000000000006,); runOnlyForDeploymentPostprocessing = 0; };
 /* Begin PBXTargetDependency section */
 		A00000000000000000000028 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -206,14 +220,15 @@ F00000000000000000000008 = {isa = XCBuildConfiguration; baseConfigurationReferen
 			baseConfigurationReference = D00000000000000000000001;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 8;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 INFOPLIST_FILE = BetterPlex/Info.plist;
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "better-plex";
 
 
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(BETTER_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -225,14 +240,15 @@ ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 			baseConfigurationReference = D00000000000000000000001;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 8;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 INFOPLIST_FILE = BetterPlex/Info.plist;
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "better-plex";
 
 
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(BETTER_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				TARGETED_DEVICE_FAMILY = "1,2";
